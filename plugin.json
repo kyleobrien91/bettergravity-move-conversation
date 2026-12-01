@@ -2,6 +2,6 @@
   "name": "Move Conversation (Drag & Drop)",
   "description": "Drag and drop single or multi-selected conversations across projects or to/from No Project—with confirmation dialog, active-turn checks, in-chat move timeline markers, and automatic backup housekeeping.",
   "version": "2.1.4",
-  "author": "Ashley",
+  "author": "Kyle O'Brien",
   "main": "index.js"
 }
