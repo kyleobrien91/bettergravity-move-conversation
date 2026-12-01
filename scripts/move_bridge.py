@@ -12,6 +12,7 @@ import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 HOST = "127.0.0.1"
@@ -23,6 +24,7 @@ MOVE_SCRIPT = SCRIPT_DIR / "move_conversation.py"
 
 
 def get_bettergravity_dir() -> Path:
+    """Return the OS-specific BetterGravity configuration directory."""
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Application Support" / "BetterGravity"
@@ -46,15 +48,16 @@ def _is_valid_conv_id(cid: str) -> bool:
     return bool(cid and VALID_CONV_ID_RE.fullmatch(cid))
 
 
-def _parse_json_stdout(out: str) -> tuple:
+def _parse_json_stdout(out: str) -> tuple[Optional[Any], Optional[str]]:
     try:
         return json.loads(out), None
     except json.JSONDecodeError as exc:
         return None, f"Invalid JSON from helper: {exc}"
 
 
-def run_move_script(args: list, timeout: int = 20) -> tuple:
-    kwargs = {"capture_output": True, "text": True, "timeout": timeout}
+def run_move_script(args: list[str], timeout: int = 20) -> tuple[int, str, str]:
+    """Run move_conversation.py with the given CLI arguments."""
+    kwargs: dict[str, Any] = {"capture_output": True, "text": True, "timeout": timeout}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
     try:
@@ -62,6 +65,13 @@ def run_move_script(args: list, timeout: int = 20) -> tuple:
         return r.returncode, r.stdout.strip(), r.stderr.strip()
     except subprocess.TimeoutExpired:
         return 1, "", f"Helper timed out after {timeout}s"
+
+
+def _run_and_parse(args: list[str]) -> tuple[Optional[Any], Optional[str]]:
+    rc, out, err = run_move_script(args)
+    if rc != 0:
+        return None, err or out or f"Helper exited with code {rc}"
+    return _parse_json_stdout(out)
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
@@ -101,19 +111,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/projects":
-            rc, out, err = run_move_script(["--list-projects"])
-            if rc != 0:
-                self._send_json(500, {"ok": False, "error": err or out})
-                return
-            projects_data, jerr = _parse_json_stdout(out)
-            if jerr:
-                self._send_json(500, {"ok": False, "error": jerr})
+            projects_data, err = _run_and_parse(["--list-projects"])
+            if err:
+                self._send_json(500, {"ok": False, "error": err})
                 return
             self._send_json(200, {"ok": True, "projects": projects_data})
             return
 
         if path == "/conv-info":
-            raw_ids = []
+            raw_ids: list[str] = []
             if "ids" in qs:
                 for chunk in qs["ids"]:
                     raw_ids.extend([x.strip() for x in chunk.split(",") if x.strip()])
@@ -128,24 +134,19 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if not all(_is_valid_conv_id(cid) for cid in unique_ids):
                 self._send_json(400, {"ok": False, "error": "invalid conversation id"})
                 return
-            cli_args = []
+            cli_args: list[str] = []
             for cid in unique_ids:
                 cli_args.extend(["--conv-info", cid])
-            rc, out, err = run_move_script(cli_args)
-            if rc != 0:
-                self._send_json(500, {"ok": False, "error": err or out})
-                return
-            parsed_out, jerr = _parse_json_stdout(out)
-            if jerr:
-                self._send_json(500, {"ok": False, "error": jerr})
+            parsed_out, err = _run_and_parse(cli_args)
+            if err or not isinstance(parsed_out, dict):
+                self._send_json(500, {"ok": False, "error": err or "Unexpected response"})
                 return
             if len(unique_ids) == 1:
                 parsed_out["ok"] = True
                 parsed_out["conversations"] = [parsed_out.copy()]
-                self._send_json(200, parsed_out)
             else:
                 parsed_out["ok"] = True
-                self._send_json(200, parsed_out)
+            self._send_json(200, parsed_out)
             return
 
         if path == "/move-history":
@@ -156,26 +157,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
             if not _is_valid_conv_id(cid):
                 self._send_json(400, {"ok": False, "error": "invalid conversation id"})
                 return
-            rc, out, err = run_move_script(["--move-history", cid])
-            if rc != 0:
-                self._send_json(500, {"ok": False, "error": err or out})
-                return
-            data, jerr = _parse_json_stdout(out)
-            if jerr:
-                self._send_json(500, {"ok": False, "error": jerr})
+            data, err = _run_and_parse(["--move-history", cid])
+            if err or not isinstance(data, dict):
+                self._send_json(500, {"ok": False, "error": err or "Unexpected response"})
                 return
             data["ok"] = True
             self._send_json(200, data)
             return
 
         if path == "/check-active":
-            rc, out, err = run_move_script(["--check-active"])
-            if rc != 0:
-                self._send_json(500, {"ok": False, "error": err or out})
-                return
-            data, jerr = _parse_json_stdout(out)
-            if jerr:
-                self._send_json(500, {"ok": False, "error": jerr})
+            data, err = _run_and_parse(["--check-active"])
+            if err or not isinstance(data, dict):
+                self._send_json(500, {"ok": False, "error": err or "Unexpected response"})
                 return
             data["ok"] = True
             self._send_json(200, data)

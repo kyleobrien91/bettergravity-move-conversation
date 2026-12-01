@@ -1,13 +1,5 @@
-// Move Conversation (Drag & Drop) — BetterGravity Plugin v2.1
-// - Cross-project multi-select (Cmd/Ctrl-click & Shift-click) + batch move in
-//   a single background-server refresh.
-// - Intentional Confirmation Dialog listing name, ID, source project, and
-//   destination project for single or multiple conversations.
-// - Active-turn & background-task guard with orange/red warning.
-// - Full-screen UI lock + animated spinner until language server finishes
-//   restarting, followed by automatic dismissal + temporary confirmation toast.
-// - Subtle, zero-risk "Conversation moved from X to Y" timeline banner in the
-//   main chat view backed by our separate move_history.json log.
+// Move Conversation (Drag & Drop) — BetterGravity Plugin v2.1.4
+// Loopback bridge UI: multi-select drag/drop, confirmation guard, and move-history pills.
 
 const DEFAULT_BRIDGE = "http://127.0.0.1:47821";
 const DRAG_MIME = "application/x-antigravity-conversations";
@@ -499,14 +491,19 @@ plugin.styles.add(`
   }
 `);
 
+/** @type {Array<{id: string, name: string, folderUri: string}>} */
 let cachedProjects = [];
-let draggedConvs = null; // Array<{id, title}>
+/** @type {Array<{id: string, title: string}> | null} */
+let draggedConvs = null;
+/** @type {HTMLElement | null} */
 let activeDialogOverlay = null;
 let activeMoveInProgress = false;
 
-// Cross-project multi-selection state
-const selectedConvs = new Map(); // id -> {id, title}
+/** @type {Map<string, {id: string, title: string}>} */
+const selectedConvs = new Map();
+/** @type {string | null} */
 let lastSelectedRowId = null;
+/** @type {HTMLElement | null} */
 let selectionBarEl = null;
 
 function escapeHtml(str) {
@@ -646,6 +643,11 @@ async function fetchMoveHistory(convId) {
   return await resp.json();
 }
 
+/**
+ * @param {Array<{id: string, title: string}>} convList
+ * @param {{id: string, name: string}} targetProject
+ * @param {{autoConfirmIfIdle?: boolean}} [options]
+ */
 async function openConfirmationDialog(convList, targetProject, options = {}) {
   if (!Array.isArray(convList) || convList.length === 0) return;
   if (activeDialogOverlay || activeMoveInProgress) return;
@@ -810,8 +812,7 @@ async function openConfirmationDialog(convList, targetProject, options = {}) {
         fetchActiveTurns()
       ]);
 
-      // Critical guard: if the user clicked Confirm while this fetch was in flight,
-      // abort immediately so we NEVER overwrite the spinner or re-enable Confirm.
+      // Abort if Confirm was clicked while this fetch was in flight to avoid overwriting the spinner.
       if (isLocked || !activeDialogOverlay) return;
 
       if (infoRes && infoRes.ok && Array.isArray(infoRes.conversations)) {
@@ -957,7 +958,6 @@ async function openConfirmationDialog(convList, targetProject, options = {}) {
               ? `"${resolvedItems.find((x) => x.id === movableIds[0])?.title || "Conversation"}" is now in ${targetProject.name}.`
               : `${movedCount} conversations moved to ${targetProject.name}.`;
             showTemporaryToast("Conversation move complete", toastBody, "success", 4500);
-            // Refresh in-chat timeline banner if currently viewing one of the moved chats
             setTimeout(() => refreshCurrentChatBanner(true), 700);
             return;
           }
@@ -1034,7 +1034,7 @@ function openMovePickerModal(convList) {
   });
 }
 
-// 1. Sidebar rows: draggable setup + persistent highlight sync
+// Sidebar rows: drag-and-drop & selection state
 plugin.dom.observe('[data-testid="conversation-row-sidebar"]', (row) => {
   const cascadeId = row.getAttribute("data-cascade-id");
   if (!cascadeId) return;
@@ -1052,7 +1052,7 @@ plugin.dom.observe('[data-testid="conversation-row-sidebar"]', (row) => {
       e.preventDefault();
       return;
     }
-    // Keep project list fresh so newly created projects work immediately as drop targets
+    // Refresh projects so newly created ones work as drop targets immediately
     fetchProjects();
     const thisConv = { id: cascadeId, title: getRowTitle(row) };
     if (selectedConvs.has(cascadeId) && selectedConvs.size > 1) {
@@ -1089,9 +1089,7 @@ plugin.dom.observe('[data-testid="conversation-row-sidebar"]', (row) => {
   });
 });
 
-// Window-level capture interception for Cmd/Ctrl-click and Shift-click on sidebar rows.
-// Intercepts BEFORE React / router / <a> navigation so the main chat never switches
-// and conversations simply highlight in the sidebar (even across different projects).
+// Capture-phase interception prevents React/<a> navigation during Cmd/Ctrl/Shift multi-select.
 function findSidebarRowFromEvent(e) {
   const target = e.target;
   if (!target || typeof target.closest !== "function") return null;
@@ -1104,7 +1102,6 @@ function handleModifierPointerEvent(e) {
   if (e.button !== 0) return;
   const row = findSidebarRowFromEvent(e);
   if (!row) return;
-  // Block navigation, focus switch, and text selection completely
   e.preventDefault();
   e.stopPropagation();
   e.stopImmediatePropagation();
@@ -1155,7 +1152,7 @@ function handleWindowClickCapture(e) {
     return;
   }
 
-  // Plain click (no Cmd/Shift): clear multi-selection and let Antigravity open normally
+  // Plain click clears multi-selection and falls through to normal navigation
   if (selectedConvs.size > 0) {
     clearSelection();
   }
@@ -1169,7 +1166,7 @@ window.addEventListener("mouseup", handleModifierPointerEvent, true);
 window.addEventListener("auxclick", handleModifierPointerEvent, true);
 window.addEventListener("click", handleWindowClickCapture, true);
 
-// 2. Drop targets: hover ONLY highlights; drop ONLY opens Confirmation Dialog
+// Drop targets: hover highlights; drop opens confirmation
 function matchDropTarget(el) {
   if (!el || !cachedProjects.length) return null;
   const text = (el.textContent || "").trim();
@@ -1224,7 +1221,6 @@ document.addEventListener("dragover", onDragOverDoc, true);
 document.addEventListener("drop", onDropDoc, true);
 document.addEventListener("keydown", onGlobalKeyDown, false);
 
-// 3. Context menu companion (adapts for single or multi-select)
 plugin.ui.contextMenu((menu) => {
   if (activeMoveInProgress) return;
   const row = menu.trigger?.closest?.('[data-testid="conversation-row-sidebar"]');
@@ -1246,7 +1242,6 @@ plugin.ui.contextMenu((menu) => {
   ];
 });
 
-// 4. In-chat chronological "Conversation moved from X to Y" timeline markers
 let lastBannerConvId = null;
 
 function getCurrentOpenConvId() {
@@ -1283,8 +1278,8 @@ function extractMaxStepIndex(el) {
   return null;
 }
 
+/** @returns {{container: Element, insertBeforeNode?: Element, lastAnchor: Element | null}} */
 function findMessageFeedContainer(view) {
-  // Find the actual scrollable chat message feed inside conversation-view (above agent-input-box)
   const inputBox = view.querySelector('[data-testid="agent-input-box"]');
   const actionBtns = Array.from(
     view.querySelectorAll('button:is([aria-label="Copy"], [aria-label="Copied"], [aria-label="Good response"], [aria-label="Bad response"])')
@@ -1295,7 +1290,6 @@ function findMessageFeedContainer(view) {
     : view.querySelector('[data-testid="user-input-step"], [role="article"]');
 
   if (lastAnchor) {
-    // Walk up to find the scrollable container holding the message list
     let cur = lastAnchor.parentElement;
     let bestScroll = null;
     while (cur && cur !== view) {
@@ -1308,7 +1302,7 @@ function findMessageFeedContainer(view) {
       cur = cur.parentElement;
     }
     if (bestScroll) {
-      // If the scroll container wraps a single inner flex/list div holding all messages, append to that inner wrapper
+      // Prefer the inner message list wrapper inside the scrollable container
       const innerChildren = Array.from(bestScroll.children).filter(
         (c) => !c.classList.contains("bg-move-history-banner")
       );
@@ -1319,7 +1313,7 @@ function findMessageFeedContainer(view) {
     }
   }
 
-  // Fallback: insert directly before the input box wrapper inside conversation-view
+  // Fallback: insert directly above the input box wrapper
   if (inputBox) {
     let inputTop = inputBox;
     while (inputTop.parentElement && inputTop.parentElement !== view) {
@@ -1374,7 +1368,6 @@ async function refreshCurrentChatBanner(force = false) {
         !c.querySelector?.('[data-testid="agent-input-box"]')
     );
 
-    // Map rendered turn children to their max step index (when available)
     const turnMeta = turnNodes.map((node) => ({
       node,
       maxStep: extractMaxStepIndex(node)
@@ -1384,7 +1377,7 @@ async function refreshCurrentChatBanner(force = false) {
       const pill = buildMovePill(entry, cid, idx);
       const targetStep = Number(entry.step_count || 0);
 
-      // Try to place chronologically right after the turn where the move occurred
+      // Place chronologically after the last turn <= move step_count
       let anchorNode = null;
       if (targetStep > 0 && turnMeta.some((t) => t.maxStep !== null)) {
         for (const t of turnMeta) {

@@ -26,6 +26,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform == "darwin"
@@ -73,8 +74,8 @@ def validate_conv_id(cid: str) -> str:
 # Cross-platform process & spawn helpers
 # ---------------------------------------------------------------------------
 
-def popen_detached(cmd: list):
-    kwargs = {
+def popen_detached(cmd: list[str]) -> subprocess.Popen:
+    kwargs: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
@@ -110,7 +111,7 @@ def pid_is_alive(pid: int) -> bool:
         return False
 
 
-def get_ls_pids() -> list:
+def get_ls_pids() -> list[int]:
     if IS_WINDOWS:
         ps_cmd = (
             "Get-CimInstance Win32_Process | "
@@ -147,7 +148,7 @@ def get_ls_pids() -> list:
     return pids
 
 
-def terminate_pids(pids: list):
+def terminate_pids(pids: list[int]) -> None:
     for pid in pids:
         if IS_WINDOWS:
             subprocess.run(
@@ -211,7 +212,8 @@ def encode_varint(val: int) -> bytes:
     return bytes(out)
 
 
-def parse_proto(data: bytes) -> list:
+def parse_proto(data: bytes) -> list[tuple[int, int, Any]]:
+    """Decode wire-format protobuf bytes into (field_num, wire_type, value) tuples."""
     i = 0
     fields = []
     n = len(data)
@@ -254,7 +256,8 @@ def parse_proto(data: bytes) -> list:
     return fields
 
 
-def encode_proto(fields: list) -> bytes:
+def encode_proto(fields: list[tuple[int, int, Any]]) -> bytes:
+    """Encode (field_num, wire_type, value) tuples back to protobuf wire bytes."""
     out = bytearray()
     for fnum, wire, val in fields:
         out.extend(encode_varint((fnum << 3) | wire))
@@ -278,6 +281,7 @@ def make_workspace_msg(folder_uri: str) -> bytes:
 
 
 def update_metadata_blob(blob: bytes, target_project_id: str, target_folder_uri: str) -> bytes:
+    # Fields: 1=workspace_msg, 7=folder_uri, 18=project_id (stripped when OUTSIDE)
     fields = parse_proto(blob)
     kept = [(f, w, v) for (f, w, v) in fields if f not in (1, 7, 18)]
     in_project = target_project_id != OUTSIDE and bool(target_folder_uri)
@@ -301,6 +305,7 @@ def update_metadata_blob(blob: bytes, target_project_id: str, target_folder_uri:
 
 
 def update_raw_summary(blob: bytes, target_project_id: str, target_folder_uri: str) -> bytes:
+    # Fields: 9=workspace_msg, 17=embedded trajectory_metadata_blob
     fields = parse_proto(blob)
     in_project = target_project_id != OUTSIDE and bool(target_folder_uri)
     new_fields = []
@@ -319,7 +324,7 @@ def update_raw_summary(blob: bytes, target_project_id: str, target_folder_uri: s
     return encode_proto(new_fields)
 
 
-def update_hub_proto(pb_bytes: bytes, updates: dict) -> tuple:
+def update_hub_proto(pb_bytes: bytes, updates: dict[str, bytes]) -> tuple[bytes, set[str]]:
     top = parse_proto(pb_bytes)
     updated_ids = set()
     new_top = []
@@ -600,7 +605,8 @@ def record_move_history(moved_items: list, target: dict):
 # Core surgical move
 # ---------------------------------------------------------------------------
 
-def perform_moves(base_dir: Path, conv_ids: list, target: dict) -> dict:
+def perform_moves(base_dir: Path, conv_ids: list[str], target: dict[str, Any]) -> dict[str, Any]:
+    """Atomically update per-conversation DB, summaries DB, FTS index, and hub proto."""
     target_pid = target["id"]
     target_uri = target["folderUri"]
     target_name = target["name"]
@@ -800,13 +806,13 @@ def verify_persisted(conv_ids: list, target_pid: str) -> bool:
 
 
 def execute_live_bounce(
-    conv_ids: list,
-    target: dict,
+    conv_ids: list[str],
+    target: dict[str, Any],
     caller_id: str = "",
     wait_for_idle: bool = False,
     max_backups: int = MAX_BACKUPS_TO_KEEP,
     send_notify: bool = True,
-):
+) -> None:
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text("", encoding="utf-8")
     write_status("starting", conv_ids=conv_ids, target_id=target["id"], target_name=target["name"], message="Preparing move…")
@@ -894,11 +900,11 @@ def execute_live_bounce(
 
 
 def execute_cold_bounce(
-    conv_ids: list,
-    target: dict,
+    conv_ids: list[str],
+    target: dict[str, Any],
     max_backups: int = MAX_BACKUPS_TO_KEEP,
     send_notify: bool = True,
-):
+) -> None:
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text("", encoding="utf-8")
     log_msg(f"Starting COLD move of {conv_ids} -> {target['name']} ({target['id']})")
