@@ -133,6 +133,24 @@ class TestProtobufAndMoves(unittest.TestCase):
             self.assertEqual(json.loads(row[1]), ["file:///workspace/alpha"])
             self.assertEqual(fts_row, ("Alpha App", "Alpha App"))
 
+    def test_prune_old_backups_respects_keep_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            backup_root: Path = Path(td) / "backups"
+            backup_root.mkdir()
+            for idx in range(5):
+                d: Path = backup_root / f"move_20260101_00000{idx}_000000"
+                d.mkdir()
+
+            orig_root: Path = move_conversation.BACKUP_ROOT
+            try:
+                move_conversation.BACKUP_ROOT = backup_root
+                removed: int = move_conversation.prune_old_backups(keep=2)
+                remaining: list = [p for p in backup_root.iterdir() if p.is_dir()]
+                self.assertEqual(removed, 3)
+                self.assertEqual(len(remaining), 2)
+            finally:
+                move_conversation.BACKUP_ROOT = orig_root
+
 
 if __name__ == "__main__":
     unittest.main()

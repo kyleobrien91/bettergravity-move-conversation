@@ -218,6 +218,14 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         target = (req.get("target") or "").strip()
         wait_for_idle = bool(req.get("waitForIdle", False))
+        desktop_notifications = req.get("desktopNotifications", True)
+        max_backups = req.get("maxBackups")
+        if max_backups is not None:
+            try:
+                max_backups = max(1, min(100, int(max_backups)))
+            except (TypeError, ValueError):
+                self._send_json(400, {"ok": False, "error": "maxBackups must be an integer"})
+                return
         if not conv_ids or not target:
             self._send_json(400, {"ok": False, "error": "convId(s) and target are required"})
             return
@@ -261,6 +269,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         cmd_args = ["--target", target, "--mode", "live", "--detach"]
         if wait_for_idle:
             cmd_args.append("--wait-for-idle")
+        if max_backups is not None:
+            cmd_args.extend(["--max-backups", str(max_backups)])
+        if desktop_notifications is False:
+            cmd_args.append("--no-notify")
         for cid in conv_ids:
             cmd_args.extend(["--conv-id", cid])
         rc2, out2, err2 = run_move_script(cmd_args)

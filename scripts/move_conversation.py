@@ -733,7 +733,7 @@ def prune_old_backups(keep: int = MAX_BACKUPS_TO_KEEP) -> int:
     return removed
 
 
-def backup_targets(conv_ids: list) -> Path:
+def backup_targets(conv_ids: list, keep_backups: int = MAX_BACKUPS_TO_KEEP) -> Path:
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")
     bdir = BACKUP_ROOT / f"move_{ts}"
     (bdir / "conversations").mkdir(parents=True, exist_ok=True)
@@ -751,9 +751,10 @@ def backup_targets(conv_ids: list) -> Path:
         src = AGY_DIR / rel
         if src.exists():
             shutil.copy2(src, bdir / rel)
-    pruned = prune_old_backups(MAX_BACKUPS_TO_KEEP)
+    keep = max(1, min(100, int(keep_backups)))
+    pruned = prune_old_backups(keep)
     if pruned:
-        log_msg(f"Backup housekeeping pruned {pruned} old backup(s); keeping latest {MAX_BACKUPS_TO_KEEP}.")
+        log_msg(f"Backup housekeeping pruned {pruned} old backup(s); keeping latest {keep}.")
     return bdir
 
 
@@ -798,7 +799,14 @@ def verify_persisted(conv_ids: list, target_pid: str) -> bool:
         return ok
 
 
-def execute_live_bounce(conv_ids: list, target: dict, caller_id: str = "", wait_for_idle: bool = False):
+def execute_live_bounce(
+    conv_ids: list,
+    target: dict,
+    caller_id: str = "",
+    wait_for_idle: bool = False,
+    max_backups: int = MAX_BACKUPS_TO_KEEP,
+    send_notify: bool = True,
+):
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text("", encoding="utf-8")
     write_status("starting", conv_ids=conv_ids, target_id=target["id"], target_name=target["name"], message="Preparing move…")
@@ -826,7 +834,7 @@ def execute_live_bounce(conv_ids: list, target: dict, caller_id: str = "", wait_
         run_dry_run(conv_ids, target)
         log_msg("Dry-run passed.")
 
-        bdir = backup_targets(conv_ids)
+        bdir = backup_targets(conv_ids, keep_backups=max_backups)
         log_msg(f"Lightweight backup saved to {bdir}")
 
         old_pids = get_ls_pids()
@@ -871,7 +879,8 @@ def execute_live_bounce(conv_ids: list, target: dict, caller_id: str = "", wait_
                 target_name=target["name"],
                 message=f"Moved {len(res['moved'])} conversation(s) to {target['name']}",
             )
-            notify("Move Conversation", f"Moved {len(res['moved'])} conversation(s) to {target['name']}.")
+            if send_notify:
+                notify("Move Conversation", f"Moved {len(res['moved'])} conversation(s) to {target['name']}.")
         else:
             write_status(
                 "error",
@@ -884,12 +893,17 @@ def execute_live_bounce(conv_ids: list, target: dict, caller_id: str = "", wait_
         raise
 
 
-def execute_cold_bounce(conv_ids: list, target: dict):
+def execute_cold_bounce(
+    conv_ids: list,
+    target: dict,
+    max_backups: int = MAX_BACKUPS_TO_KEEP,
+    send_notify: bool = True,
+):
     LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
     LOG_FILE.write_text("", encoding="utf-8")
     log_msg(f"Starting COLD move of {conv_ids} -> {target['name']} ({target['id']})")
     run_dry_run(conv_ids, target)
-    bdir = backup_targets(conv_ids)
+    bdir = backup_targets(conv_ids, keep_backups=max_backups)
     log_msg(f"Lightweight backup saved to {bdir}")
 
     if IS_MACOS:
@@ -909,7 +923,8 @@ def execute_cold_bounce(conv_ids: list, target: dict):
     log_msg(f"Surgical move applied: {json.dumps(res)}")
     if IS_MACOS:
         subprocess.run(["open", "-a", "Antigravity"], check=False)
-    notify("Move Conversation", f"Moved {len(res['moved'])} conversation(s) to {target['name']}.")
+    if send_notify:
+        notify("Move Conversation", f"Moved {len(res['moved'])} conversation(s) to {target['name']}.")
 
 
 def main():
@@ -925,6 +940,8 @@ def main():
     p.add_argument("--target")
     p.add_argument("--mode", choices=["dry-run", "live", "cold"], default="dry-run")
     p.add_argument("--wait-for-idle", action="store_true")
+    p.add_argument("--max-backups", type=int, default=MAX_BACKUPS_TO_KEEP, help="Number of timestamped backups to retain (1-100)")
+    p.add_argument("--no-notify", action="store_true", help="Disable OS desktop notifications on completion")
     p.add_argument("--detach", action="store_true")
     args = p.parse_args()
 
@@ -969,13 +986,18 @@ def main():
         print(json.dumps({"status": "dry-run-ok", "target": target, "result": res}, indent=2))
         return
 
+    max_backups = max(1, min(100, args.max_backups))
+    send_notify = not args.no_notify
+
     if args.detach:
         write_status("starting", conv_ids=unique_cids, target_id=target["id"], target_name=target["name"], message="Starting move…")
-        cmd = [sys.executable, __file__, "--target", target["id"], "--mode", args.mode]
+        cmd = [sys.executable, __file__, "--target", target["id"], "--mode", args.mode, "--max-backups", str(max_backups)]
         if args.caller_id:
             cmd.extend(["--caller-id", args.caller_id])
         if args.wait_for_idle:
             cmd.append("--wait-for-idle")
+        if args.no_notify:
+            cmd.append("--no-notify")
         for cid in unique_cids:
             cmd.extend(["--conv-id", cid])
         proc = popen_detached(cmd)
@@ -983,9 +1005,16 @@ def main():
         return
 
     if args.mode == "live":
-        execute_live_bounce(unique_cids, target, caller_id=args.caller_id, wait_for_idle=args.wait_for_idle)
+        execute_live_bounce(
+            unique_cids,
+            target,
+            caller_id=args.caller_id,
+            wait_for_idle=args.wait_for_idle,
+            max_backups=max_backups,
+            send_notify=send_notify,
+        )
     elif args.mode == "cold":
-        execute_cold_bounce(unique_cids, target)
+        execute_cold_bounce(unique_cids, target, max_backups=max_backups, send_notify=send_notify)
 
 
 if __name__ == "__main__":

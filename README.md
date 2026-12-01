@@ -13,6 +13,7 @@ A cross-platform **BetterGravity plugin** (`v2.1.4`) that lets you relocate one 
 - **Confirmation Dialog & Active-Turn Guard**: Displays source/destination details and blocks moves while any conversation has an active turn or background task running.
 - **Safe In-Place Updates**: Performs a dry-run validation on a temporary copy, creates a timestamped backup (automatically pruning to the newest 10 backups), updates SQLite + protobuf metadata losslessly, and briefly refreshes the background language server (~3 seconds) without closing Antigravity.
 - **In-Chat Timeline Markers**: Renders a subtle `"Conversation moved from X to Y"` pill chronologically inside the chat view using a separate `move_history.json` log.
+- **Native BetterGravity Settings**: Configurable via `plugin.settings.define` directly inside BetterGravity's Settings menu (timeline markers, active-turn block/queue behavior, single-move confirmation, hidden project IDs, backup retention, OS notifications, and bridge URL).
 
 ## Requirements
 
@@ -46,6 +47,20 @@ pythonw scripts\move_bridge.py
 
 > [!TIP]
 > You can configure your OS startup manager (LaunchAgent on macOS, Task Scheduler on Windows, or a `systemd --user` service on Linux) to start `scripts/move_bridge.py` automatically at login.
+
+## Settings
+
+In BetterGravity's **Settings** menu under **Move Conversation (Drag & Drop)**, you can configure:
+
+| Setting | Default | Description |
+| :--- | :--- | :--- |
+| **Show in-chat move timeline markers** | `true` | Toggle the `"⇄ Conversation moved from X to Y"` timeline pills inside chats. |
+| **When conversations are active** | `block` | Choose whether to block moves while turns/tasks are active or queue and wait until idle. |
+| **Confirm single-conversation moves** | `true` | Prompt before moving a single idle conversation (batches and active-turn warnings always prompt). |
+| **Hidden project IDs** | `""` | Comma-separated project IDs to exclude from drop targets and the Move picker. |
+| **Max backups to keep** | `10` | Number of timestamped pre-move backups to retain (`1`–`100`). |
+| **OS desktop notifications** | `true` | Send an OS notification (macOS/Linux) in addition to the in-app toast. |
+| **Local bridge URL** | `http://127.0.0.1:47821` | Loopback HTTP address for `scripts/move_bridge.py`. |
 
 ## Architecture & How It Works
 

@@ -9,8 +9,91 @@
 // - Subtle, zero-risk "Conversation moved from X to Y" timeline banner in the
 //   main chat view backed by our separate move_history.json log.
 
-const BRIDGE = "http://127.0.0.1:47821";
+const DEFAULT_BRIDGE = "http://127.0.0.1:47821";
 const DRAG_MIME = "application/x-antigravity-conversations";
+
+const DEFAULT_SETTINGS = {
+  showTimelineMarkers: true,
+  activeTurnBehavior: "block",
+  confirmSingleMove: true,
+  hiddenProjectIds: "",
+  maxBackups: 10,
+  desktopNotifications: true,
+  bridgeUrl: DEFAULT_BRIDGE
+};
+
+const settings = typeof plugin?.settings?.define === "function"
+  ? plugin.settings.define({
+      showTimelineMarkers: {
+        type: "boolean",
+        label: "Show in-chat move timeline markers",
+        description: "Display a subtle chronological pill inside moved conversations showing source and destination projects.",
+        default: DEFAULT_SETTINGS.showTimelineMarkers
+      },
+      activeTurnBehavior: {
+        type: "select",
+        label: "When conversations are active",
+        description: "Choose whether to block moves while a turn or background task is running, or queue and wait until idle.",
+        default: DEFAULT_SETTINGS.activeTurnBehavior,
+        options: [
+          { value: "block", label: "Block move while turns are active" },
+          { value: "wait", label: "Queue and wait until active turns finish" }
+        ]
+      },
+      confirmSingleMove: {
+        type: "boolean",
+        label: "Confirm single-conversation moves",
+        description: "Show the confirmation dialog before moving a single idle conversation (batches and active-turn warnings always prompt).",
+        default: DEFAULT_SETTINGS.confirmSingleMove
+      },
+      hiddenProjectIds: {
+        type: "string",
+        label: "Hidden project IDs",
+        description: "Comma-separated project IDs to exclude from drop targets and the Move picker.",
+        default: DEFAULT_SETTINGS.hiddenProjectIds
+      },
+      maxBackups: {
+        type: "number",
+        label: "Max backups to keep",
+        description: "Number of timestamped pre-move backups to retain (1–100).",
+        default: DEFAULT_SETTINGS.maxBackups,
+        min: 1,
+        max: 100
+      },
+      desktopNotifications: {
+        type: "boolean",
+        label: "OS desktop notifications",
+        description: "Show an OS notification (macOS/Linux) in addition to the in-app toast when a move finishes.",
+        default: DEFAULT_SETTINGS.desktopNotifications
+      },
+      bridgeUrl: {
+        type: "string",
+        label: "Local bridge URL",
+        description: "Loopback HTTP address for scripts/move_bridge.py.",
+        default: DEFAULT_SETTINGS.bridgeUrl
+      }
+    })
+  : { ...DEFAULT_SETTINGS };
+
+function getBridgeUrl() {
+  const raw = String(settings.bridgeUrl || DEFAULT_BRIDGE).trim().replace(/\/+$/, "");
+  return raw || DEFAULT_BRIDGE;
+}
+
+function getHiddenProjectIdSet() {
+  return new Set(
+    String(settings.hiddenProjectIds || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+}
+
+function getMaxBackupsSetting() {
+  const n = Number.parseInt(String(settings.maxBackups ?? DEFAULT_SETTINGS.maxBackups), 10);
+  if (!Number.isFinite(n)) return DEFAULT_SETTINGS.maxBackups;
+  return Math.max(1, Math.min(100, n));
+}
 
 plugin.styles.add(`
   .bg-move-drop-active {
@@ -529,10 +612,13 @@ function showTemporaryToast(title, body, kind = "success", durationMs = 4500) {
 
 async function fetchProjects() {
   try {
-    const resp = await fetch(`${BRIDGE}/projects`);
+    const resp = await fetch(`${getBridgeUrl()}/projects`);
     const data = await resp.json();
     if (data.ok && Array.isArray(data.projects)) {
-      cachedProjects = data.projects;
+      const hiddenIds = getHiddenProjectIdSet();
+      cachedProjects = hiddenIds.size > 0
+        ? data.projects.filter((p) => !hiddenIds.has(p.id))
+        : data.projects;
     }
   } catch (err) {
     plugin.log.warn("Could not reach move bridge for projects:", err);
@@ -541,29 +627,31 @@ async function fetchProjects() {
 }
 
 async function fetchConvsInfo(convIds) {
-  const resp = await fetch(`${BRIDGE}/conv-info?ids=${encodeURIComponent(convIds.join(","))}`);
+  const resp = await fetch(`${getBridgeUrl()}/conv-info?ids=${encodeURIComponent(convIds.join(","))}`);
   return await resp.json();
 }
 
 async function fetchActiveTurns() {
-  const resp = await fetch(`${BRIDGE}/check-active`);
+  const resp = await fetch(`${getBridgeUrl()}/check-active`);
   return await resp.json();
 }
 
 async function fetchMoveStatus() {
-  const resp = await fetch(`${BRIDGE}/move-status`);
+  const resp = await fetch(`${getBridgeUrl()}/move-status`);
   return await resp.json();
 }
 
 async function fetchMoveHistory(convId) {
-  const resp = await fetch(`${BRIDGE}/move-history?id=${encodeURIComponent(convId)}`);
+  const resp = await fetch(`${getBridgeUrl()}/move-history?id=${encodeURIComponent(convId)}`);
   return await resp.json();
 }
 
-async function openConfirmationDialog(convList, targetProject) {
+async function openConfirmationDialog(convList, targetProject, options = {}) {
   if (!Array.isArray(convList) || convList.length === 0) return;
   if (activeDialogOverlay || activeMoveInProgress) return;
 
+  const autoConfirmIfIdle = Boolean(options.autoConfirmIfIdle);
+  const waitForIdle = settings.activeTurnBehavior === "wait";
   const isBatch = convList.length > 1;
   const convIds = convList.map((c) => c.id);
 
@@ -759,7 +847,7 @@ async function openConfirmationDialog(convList, targetProject) {
         ? active.active_conversations
         : [];
 
-      if (blocking.length > 0) {
+      if (blocking.length > 0 && !waitForIdle) {
         const itemsHtml = blocking
           .map((c) => `<li><strong>${escapeHtml(c.title)}</strong> — ${escapeHtml(c.reason || "Active turn in progress")}</li>`)
           .join("");
@@ -772,17 +860,33 @@ async function openConfirmationDialog(convList, targetProject) {
         `;
         confirmBtn.disabled = true;
         confirmBtn.textContent = isBatch ? `Confirm Move (${movableIds.length})` : "Confirm Move";
+      } else if (blocking.length > 0 && waitForIdle) {
+        const itemsHtml = blocking
+          .map((c) => `<li><strong>${escapeHtml(c.title)}</strong> — ${escapeHtml(c.reason || "Active turn in progress")}</li>`)
+          .join("");
+        warningSlot.innerHTML = `
+          <div class="bg-move-warning">
+            <div class="bg-move-warning-title">Active turns running — will queue until idle</div>
+            <div>This move will wait for the following active turns or background tasks to finish before applying:</div>
+            <ul>${itemsHtml}</ul>
+          </div>
+        `;
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = isBatch ? `Queue Move (${movableIds.length})` : "Queue Move";
       } else {
         warningSlot.innerHTML = "";
         confirmBtn.disabled = false;
         confirmBtn.textContent = isBatch ? `Confirm Move (${movableIds.length})` : "Confirm Move";
+        if (autoConfirmIfIdle && !isBatch) {
+          confirmBtn.click();
+        }
       }
     } catch {
       if (isLocked || !activeDialogOverlay) return;
       warningSlot.innerHTML = `
         <div class="bg-move-warning">
           <div class="bg-move-warning-title">Move helper not reachable</div>
-          <div>Could not contact the local Move Conversation bridge on 127.0.0.1:47821. Make sure the bridge is running and try again.</div>
+          <div>Could not contact the local Move Conversation bridge on ${escapeHtml(getBridgeUrl())}. Make sure the bridge is running and try again.</div>
         </div>
       `;
       confirmBtn.disabled = true;
@@ -810,13 +914,15 @@ async function openConfirmationDialog(convList, targetProject) {
     noteSlot.textContent = "Please wait—updating conversation records and restarting the background server. Do not close Antigravity.";
 
     try {
-      const resp = await fetch(`${BRIDGE}/move`, {
+      const resp = await fetch(`${getBridgeUrl()}/move`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           convIds: movableIds,
           target: targetProject.id,
-          waitForIdle: false
+          waitForIdle,
+          maxBackups: getMaxBackupsSetting(),
+          desktopNotifications: Boolean(settings.desktopNotifications)
         })
       });
       const data = await resp.json();
@@ -832,13 +938,17 @@ async function openConfirmationDialog(convList, targetProject) {
         return;
       }
 
-      const startedAt = Date.now();
+      let startedAt = Date.now();
       const maxWaitMs = 35000;
 
       pollMoveTimer = setInterval(async () => {
         try {
           const st = await fetchMoveStatus();
           if (st.message) noteSlot.textContent = st.message;
+          if (st.state === "waiting") {
+            startedAt = Date.now();
+            return;
+          }
           if (st.state === "done") {
             forceCloseAfterMove();
             clearSelection();
@@ -911,7 +1021,9 @@ function openMovePickerModal(convList) {
             class: "bg-move-modal-btn",
             onClick() {
               close();
-              openConfirmationDialog(convList, proj);
+              openConfirmationDialog(convList, proj, {
+                autoConfirmIfIdle: !settings.confirmSingleMove && convList.length === 1
+              });
             }
           }, [proj.name]);
           list.appendChild(btn);
@@ -1096,7 +1208,9 @@ const onDropDoc = (e) => {
     e.stopPropagation();
     const batch = draggedConvs.map((c) => ({ ...c }));
     draggedConvs = null;
-    openConfirmationDialog(batch, proj);
+    openConfirmationDialog(batch, proj, {
+      autoConfirmIfIdle: !settings.confirmSingleMove && batch.length === 1
+    });
   }
 };
 
@@ -1234,6 +1348,12 @@ function buildMovePill(entry, cid, idx) {
 async function refreshCurrentChatBanner(force = false) {
   const cid = getCurrentOpenConvId();
   const view = document.querySelector('[data-testid="conversation-view"]');
+  if (!settings.showTimelineMarkers) {
+    if (view) {
+      view.querySelectorAll(".bg-move-history-banner").forEach((el) => el.remove());
+    }
+    return;
+  }
   if (!cid || !view) return;
   const existing = view.querySelectorAll(".bg-move-history-banner");
   if (!force && cid === lastBannerConvId && existing.length > 0 && existing[0].dataset.convId === cid) return;
@@ -1286,8 +1406,14 @@ async function refreshCurrentChatBanner(force = false) {
 }
 
 const bannerPollTimer = setInterval(() => {
-  const cid = getCurrentOpenConvId();
   const view = document.querySelector('[data-testid="conversation-view"]');
+  if (!settings.showTimelineMarkers) {
+    if (view) {
+      view.querySelectorAll(".bg-move-history-banner").forEach((el) => el.remove());
+    }
+    return;
+  }
+  const cid = getCurrentOpenConvId();
   if (!cid || !view) return;
   const existing = view.querySelector(".bg-move-history-banner");
   if (cid !== lastBannerConvId || (existing && existing.dataset.convId !== cid)) {
