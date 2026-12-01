@@ -23,27 +23,34 @@ A cross-platform **BetterGravity plugin** (`v2.1.4`) that lets you relocate one 
 
 ## Installation
 
-### 1. Install the plugin files
+### Option 1: Install with an Antigravity Prompt (Recommended)
 
-Copy this repository (or clone it) into your BetterGravity `plugins/move-conversation` directory:
+Paste this prompt into Antigravity:
 
-- **macOS**: `~/Library/Application Support/BetterGravity/plugins/move-conversation`
-- **Windows**: `%APPDATA%\BetterGravity\plugins\move-conversation`
-- **Linux**: `~/.config/BetterGravity/plugins/move-conversation`
+> Install the BetterGravity plugin from https://github.com/kyleobrien91/bettergravity-move-conversation into my BetterGravity `plugins/move-conversation` directory (`~/Library/Application Support/BetterGravity/plugins/move-conversation` on macOS, `%APPDATA%\BetterGravity\plugins\move-conversation` on Windows, or `~/.config/BetterGravity/plugins/move-conversation` on Linux), start `scripts/move_bridge.py` in the background, verify `http://127.0.0.1:47821/health` returns `ok: true`, and optionally set up auto-start on login for my OS.
 
-### 2. Start the local bridge
+### Option 2: Manual Installation
 
-The UI plugin communicates with a loopback-only HTTP bridge (`127.0.0.1:47821`). Run it in the background:
+1. **Install the plugin files** into your BetterGravity `plugins/move-conversation` directory:
+   - **macOS**: `~/Library/Application Support/BetterGravity/plugins/move-conversation`
+   - **Windows**: `%APPDATA%\BetterGravity\plugins\move-conversation`
+   - **Linux**: `~/.config/BetterGravity/plugins/move-conversation`
 
-```bash
-python3 scripts/move_bridge.py
-```
+   ```bash
+   git clone https://github.com/kyleobrien91/bettergravity-move-conversation.git move-conversation
+   ```
 
-On Windows:
+2. **Start the local bridge** (`127.0.0.1:47821`) in the background:
 
-```powershell
-pythonw scripts\move_bridge.py
-```
+   ```bash
+   python3 scripts/move_bridge.py
+   ```
+
+   On Windows:
+
+   ```powershell
+   pythonw scripts\move_bridge.py
+   ```
 
 > [!TIP]
 > You can configure your OS startup manager (LaunchAgent on macOS, Task Scheduler on Windows, or a `systemd --user` service on Linux) to start `scripts/move_bridge.py` automatically at login.
