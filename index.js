@@ -505,6 +505,19 @@ const selectedConvs = new Map();
 let lastSelectedRowId = null;
 /** @type {HTMLElement | null} */
 let selectionBarEl = null;
+let lastBridgeWarnAt = 0;
+
+function warnBridgeUnreachable() {
+  const now = Date.now();
+  if (now - lastBridgeWarnAt < 15000) return;
+  lastBridgeWarnAt = now;
+  showTemporaryToast(
+    "Move bridge not running",
+    `Could not reach ${getBridgeUrl()}. Start scripts/move_bridge.py (or its scheduled task) and try again.`,
+    "error",
+    6000
+  );
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -607,7 +620,7 @@ function showTemporaryToast(title, body, kind = "success", durationMs = 4500) {
   }, durationMs);
 }
 
-async function fetchProjects() {
+async function fetchProjects(warnOnFailure = false) {
   try {
     const resp = await fetch(`${getBridgeUrl()}/projects`);
     const data = await resp.json();
@@ -619,6 +632,7 @@ async function fetchProjects() {
     }
   } catch (err) {
     plugin.log.warn("Could not reach move bridge for projects:", err);
+    if (warnOnFailure) warnBridgeUnreachable();
   }
   return cachedProjects;
 }
@@ -1053,7 +1067,7 @@ plugin.dom.observe('[data-testid="conversation-row-sidebar"]', (row) => {
       return;
     }
     // Refresh projects so newly created ones work as drop targets immediately
-    fetchProjects();
+    fetchProjects(cachedProjects.length === 0);
     const thisConv = { id: cascadeId, title: getRowTitle(row) };
     if (selectedConvs.has(cascadeId) && selectedConvs.size > 1) {
       draggedConvs = Array.from(selectedConvs.values());
@@ -1441,6 +1455,6 @@ plugin.onDispose(() => {
   document.querySelectorAll(".bg-move-history-banner").forEach((el) => el.remove());
 });
 
-fetchProjects();
+fetchProjects(true);
 setTimeout(() => refreshCurrentChatBanner(true), 300);
 plugin.log.info("Move Conversation (Drag & Drop) v2.1.4 loaded.");
