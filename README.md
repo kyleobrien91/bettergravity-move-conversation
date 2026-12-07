@@ -27,7 +27,7 @@ A cross-platform **BetterGravity plugin** (`v2.1.4`) that lets you relocate one 
 
 Paste this prompt into Antigravity:
 
-> Install the BetterGravity plugin from https://github.com/kyleobrien91/bettergravity-move-conversation into my BetterGravity `plugins/move-conversation` directory (`~/Library/Application Support/BetterGravity/plugins/move-conversation` on macOS, `%APPDATA%\BetterGravity\plugins\move-conversation` on Windows, or `~/.config/BetterGravity/plugins/move-conversation` on Linux), start `scripts/move_bridge.py` in the background, verify `http://127.0.0.1:47821/health` returns `ok: true`, and optionally set up auto-start on login for my OS.
+> Install the BetterGravity plugin from https://github.com/kyleobrien91/bettergravity-move-conversation into my BetterGravity `plugins/move-conversation` directory (`~/Library/Application Support/BetterGravity/plugins/move-conversation` on macOS, `%APPDATA%\BetterGravity\plugins\move-conversation` on Windows, or `~/.config/BetterGravity/plugins/move-conversation` on Linux), start `scripts/move_bridge.py` in the background, verify `http://127.0.0.1:17821/health` returns `ok: true`, and optionally set up auto-start on login for my OS.
 
 ### Option 2: Manual Installation
 
@@ -73,7 +73,7 @@ In BetterGravity's **Settings** menu under **Move Conversation (Drag & Drop)**, 
 | **Hidden project IDs** | `""` | Comma-separated project IDs to exclude from drop targets and the Move picker. |
 | **Max backups to keep** | `10` | Number of timestamped pre-move backups to retain (`1`–`100`). |
 | **OS desktop notifications** | `true` | Send an OS notification (macOS/Linux) in addition to the in-app toast. |
-| **Local bridge URL** | `http://127.0.0.1:47821` | Loopback HTTP address for `scripts/move_bridge.py`. |
+| **Local bridge URL** | `http://127.0.0.1:17821` | Loopback HTTP address for `scripts/move_bridge.py`. |
 
 ## Architecture & How It Works
 

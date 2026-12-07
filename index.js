@@ -1,7 +1,7 @@
 // Move Conversation (Drag & Drop) — BetterGravity Plugin v2.1.4
 // Loopback bridge UI: multi-select drag/drop, confirmation guard, and move-history pills.
 
-const DEFAULT_BRIDGE = "http://127.0.0.1:47821";
+const DEFAULT_BRIDGE = "http://127.0.0.1:17821";
 const DRAG_MIME = "application/x-antigravity-conversations";
 
 const DEFAULT_SETTINGS = {

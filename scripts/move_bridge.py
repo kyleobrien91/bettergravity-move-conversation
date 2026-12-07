@@ -16,7 +16,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlparse
 
 HOST = "127.0.0.1"
-PORT = 47821
+PORT = int(os.environ.get("MOVE_BRIDGE_PORT", "17821"))
 MAX_REQUEST_BYTES = 1_048_576
 VALID_CONV_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 SCRIPT_DIR = Path(__file__).resolve().parent
