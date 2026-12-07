@@ -46,7 +46,13 @@ Paste this prompt into Antigravity:
    python3 scripts/move_bridge.py
    ```
 
-   On Windows:
+   On Windows (one-time auto-start setup via PowerShell 7):
+
+   ```powershell
+   pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:APPDATA\BetterGravity\plugins\move-conversation\scripts\install_bridge_task.ps1"
+   ```
+
+   Or run manually in the background:
 
    ```powershell
    pythonw scripts\move_bridge.py
