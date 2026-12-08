@@ -479,11 +479,13 @@ plugin.styles.add(`
     font-size: 11.5px;
   }
   .bg-move-settings-status {
-    margin: 8px 0 12px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    font-size: 12.5px;
-    line-height: 1.4;
+    display: inline-block;
+    width: fit-content;
+    margin-top: 6px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    line-height: 1.3;
   }
   .bg-move-settings-status.is-ok {
     background: rgba(34, 197, 94, 0.12);
@@ -1466,14 +1468,13 @@ async function updateSettingsBridgeBanner(banner) {
 
 plugin.dom.observe("label, span, div", (el) => {
   if (el.textContent?.trim() !== "Local bridge URL") return;
-  const row = el.closest("div")?.parentElement;
-  const section = row?.parentElement;
-  if (!section || section.querySelector(".bg-move-settings-status")) return;
-  const banner = document.createElement("div");
-  banner.className = "bg-move-settings-status";
-  banner.textContent = "Checking move bridge…";
-  section.insertBefore(banner, section.firstChild);
-  updateSettingsBridgeBanner(banner);
+  const textCol = el.parentElement;
+  if (!textCol || textCol.querySelector(".bg-move-settings-status")) return;
+  const badge = document.createElement("div");
+  badge.className = "bg-move-settings-status";
+  badge.textContent = "Checking move bridge…";
+  textCol.appendChild(badge);
+  updateSettingsBridgeBanner(badge);
 });
 
 plugin.onDispose(() => {
