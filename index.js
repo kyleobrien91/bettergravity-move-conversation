@@ -1467,9 +1467,12 @@ async function updateSettingsBridgeBanner(banner) {
 }
 
 plugin.dom.observe("label, span, div", (el) => {
-  if (el.textContent?.trim() !== "Local bridge URL") return;
-  const textCol = el.parentElement;
-  if (!textCol || textCol.querySelector(".bg-move-settings-status")) return;
+  if (el.children.length > 0 || el.textContent?.trim() !== "Local bridge URL") return;
+  let textCol = el.parentElement;
+  while (textCol && !textCol.textContent?.includes("Loopback HTTP address")) {
+    textCol = textCol.parentElement;
+  }
+  if (!textCol || textCol.querySelector("input") || textCol.querySelector(".bg-move-settings-status")) return;
   const badge = document.createElement("div");
   badge.className = "bg-move-settings-status";
   badge.textContent = "Checking move bridge…";
