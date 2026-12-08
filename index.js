@@ -478,6 +478,23 @@ plugin.styles.add(`
     color: rgba(226, 232, 240, 0.65);
     font-size: 11.5px;
   }
+  .bg-move-settings-status {
+    margin: 8px 0 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .bg-move-settings-status.is-ok {
+    background: rgba(34, 197, 94, 0.12);
+    border: 1px solid rgba(34, 197, 94, 0.4);
+    color: #bbf7d0;
+  }
+  .bg-move-settings-status.is-down {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.5);
+    color: #fecaca;
+  }
   @keyframes bgMoveSpin {
     to { transform: rotate(360deg); }
   }
@@ -1430,6 +1447,33 @@ const bannerPollTimer = setInterval(() => {
 
 plugin.dom.observe('[data-testid="conversation-view"]', () => {
   setTimeout(() => refreshCurrentChatBanner(true), 250);
+});
+
+async function updateSettingsBridgeBanner(banner) {
+  const url = getBridgeUrl();
+  try {
+    const resp = await fetch(`${url}/health`);
+    const data = await resp.json();
+    if (data && data.ok) {
+      banner.className = "bg-move-settings-status is-ok";
+      banner.textContent = `Move bridge connected (${url}).`;
+      return;
+    }
+  } catch {}
+  banner.className = "bg-move-settings-status is-down";
+  banner.textContent = `Move bridge not running (${url}). Run scripts/install_bridge_task.ps1 (Windows) or python3 scripts/move_bridge.py.`;
+}
+
+plugin.dom.observe("label, span, div", (el) => {
+  if (el.textContent?.trim() !== "Local bridge URL") return;
+  const row = el.closest("div")?.parentElement;
+  const section = row?.parentElement;
+  if (!section || section.querySelector(".bg-move-settings-status")) return;
+  const banner = document.createElement("div");
+  banner.className = "bg-move-settings-status";
+  banner.textContent = "Checking move bridge…";
+  section.insertBefore(banner, section.firstChild);
+  updateSettingsBridgeBanner(banner);
 });
 
 plugin.onDispose(() => {
